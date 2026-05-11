@@ -18,7 +18,7 @@ class Neuron: Codable {
         self.weights = []
     }
 
-    func addConnection(neuron: Neuron, weight: Double = Double.random(in: 0.0...1.0)) {
+    func addConnection(neuron: Neuron, weight: Double = Double.random(in: -0.5...0.5)) {
         self.weights.append(weight)
     }
 

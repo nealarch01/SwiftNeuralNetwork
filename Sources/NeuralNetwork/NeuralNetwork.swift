@@ -98,7 +98,7 @@ public struct NeuralNetwork: Codable {
             print("Warning: the number of inputs provided does not match the number of input layer neurons. Zero rows have been added")
         }
         for i in 0..<layers[0].count {
-            if i >= layers.count {
+            if i >= row.count {
                 layers[0][i].updateCollector(newCollector: 0.0)
                 continue
             }
