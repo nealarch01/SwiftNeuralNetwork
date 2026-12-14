@@ -1,0 +1,31 @@
+{
+  "id": "fixture-two-bit-adder",
+  "name": "2-Bit Binary Adder",
+  "summary": "All 16 combinations of adding two 2-bit unsigned integers (a1 a0 + b1 b0 -> carry s1 s0). A classic multi-output non-linear benchmark with 4 inputs and 3 outputs.",
+  "task": "regression",
+  "visualization": "tabular",
+  "featureNames": ["a1", "a0", "b1", "b0"],
+  "targetNames": ["carry", "s1", "s0"],
+  "recommendedHiddenLayers": [8, 6],
+  "recommendedLearningRate": 0.6,
+  "recommendedEpochs": 8000,
+  "recommendBiasInput": true,
+  "samples": [
+    { "inputs": [0, 0, 0, 0], "targets": [0, 0, 0] },
+    { "inputs": [0, 0, 0, 1], "targets": [0, 0, 1] },
+    { "inputs": [0, 0, 1, 0], "targets": [0, 1, 0] },
+    { "inputs": [0, 0, 1, 1], "targets": [0, 1, 1] },
+    { "inputs": [0, 1, 0, 0], "targets": [0, 0, 1] },
+    { "inputs": [0, 1, 0, 1], "targets": [0, 1, 0] },
+    { "inputs": [0, 1, 1, 0], "targets": [0, 1, 1] },
+    { "inputs": [0, 1, 1, 1], "targets": [1, 0, 0] },
+    { "inputs": [1, 0, 0, 0], "targets": [0, 1, 0] },
+    { "inputs": [1, 0, 0, 1], "targets": [0, 1, 1] },
+    { "inputs": [1, 0, 1, 0], "targets": [1, 0, 0] },
+    { "inputs": [1, 0, 1, 1], "targets": [1, 0, 1] },
+    { "inputs": [1, 1, 0, 0], "targets": [0, 1, 1] },
+    { "inputs": [1, 1, 0, 1], "targets": [1, 0, 0] },
+    { "inputs": [1, 1, 1, 0], "targets": [1, 0, 1] },
+    { "inputs": [1, 1, 1, 1], "targets": [1, 1, 0] }
+  ]
+}

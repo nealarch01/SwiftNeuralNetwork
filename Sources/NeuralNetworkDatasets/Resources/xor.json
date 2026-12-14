@@ -1,0 +1,21 @@
+{
+  "id": "fixture-xor",
+  "name": "XOR Gate",
+  "summary": "Classic 2-input non-linear XOR truth table. Cannot be solved by a single linear layer; enables quick verification of hidden-layer backpropagation. Enable the bias input toggle since [0, 0] otherwise maps through the origin.",
+  "task": "binary",
+  "positiveLabel": "1 (True)",
+  "negativeLabel": "0 (False)",
+  "visualization": "plane2D",
+  "featureNames": ["x1", "x2"],
+  "targetNames": ["xor"],
+  "recommendedHiddenLayers": [6],
+  "recommendedLearningRate": 0.9,
+  "recommendedEpochs": 5000,
+  "recommendBiasInput": true,
+  "samples": [
+    { "inputs": [0.0, 0.0], "targets": [0.0] },
+    { "inputs": [0.0, 1.0], "targets": [1.0] },
+    { "inputs": [1.0, 0.0], "targets": [1.0] },
+    { "inputs": [1.0, 1.0], "targets": [0.0] }
+  ]
+}
