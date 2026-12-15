@@ -1,0 +1,19 @@
+{
+  "id": "fixture-logic-gates",
+  "name": "Multi-Gate Truth Table (AND / OR / XOR)",
+  "summary": "Learns AND, OR, and XOR simultaneously from 2 binary inputs. Tests multi-output gradient propagation on both linearly separable and non-linear targets at once.",
+  "task": "regression",
+  "visualization": "tabular",
+  "featureNames": ["a", "b"],
+  "targetNames": ["AND", "OR", "XOR"],
+  "recommendedHiddenLayers": [6],
+  "recommendedLearningRate": 0.7,
+  "recommendedEpochs": 5000,
+  "recommendBiasInput": true,
+  "samples": [
+    { "inputs": [0.0, 0.0], "targets": [0.0, 0.0, 0.0] },
+    { "inputs": [0.0, 1.0], "targets": [0.0, 1.0, 1.0] },
+    { "inputs": [1.0, 0.0], "targets": [0.0, 1.0, 1.0] },
+    { "inputs": [1.0, 1.0], "targets": [1.0, 1.0, 0.0] }
+  ]
+}
