@@ -1,184 +1,276 @@
 import Foundation
 
-public struct NeuralNetwork: Codable {
-    private(set) var layers: [[Neuron]] = []
-    
-    public init?(layerStructure: [Int]) {
-        if layerStructure.count < 2 {
-            print("Error: Network must have at least 2 layers")
-            return nil
-        }
-        for neuronCount in layerStructure {
-            if neuronCount < 1 {
-                print("Error: ")
-                return nil
-            }
-            let newLayer = createLayer(size: neuronCount)
-            self.layers.append(newLayer)
-        }
-    }
-    
-    private func propagateForward() {
-        // Start after the input layer
-        for layerIndex in 1..<self.layers.count { // Iterate through each layer
-            for neuronIndex in 0..<self.layers[layerIndex].count { // Get the current neuron for an index to the edge weight
-                var weightedSum = 0.0
-                for previousNeuronIndex in 0..<self.layers[layerIndex - 1].count { // Look back to previous layer node
-                    let collectorValue = self.layers[layerIndex - 1][previousNeuronIndex].collector
-                    let edgeWeight = self.layers[layerIndex - 1][previousNeuronIndex].weights[neuronIndex]
-                    weightedSum += (edgeWeight * collectorValue)
-                }
-                self.layers[layerIndex][neuronIndex].updateCollector(newCollector: transferActivation(weightedSum))
-            }
-        }
-    }
-    
-    private func propagateBackward(expected: inout [Double]) {
-        for layerIndex in (0..<self.layers.count).reversed() {
-            var layerErrors: [Double] = []
-            if layerIndex != layers.count - 1 { // True condition runs the fastest
-                // We are not at the output layer
-                for nodeIndex in 0..<self.layers[layerIndex].count {
-                    var error: Double = 0.0
-                    for weightIndex in 0..<self.layers[layerIndex + 1].count {
-                        let weight = self.layers[layerIndex][nodeIndex].weights[weightIndex]
-                        let delta = self.layers[layerIndex + 1][weightIndex].delta
-                        error += (weight * delta)
-                    }
-                    layerErrors.append(error)
-                }
-            } else {
-                // We are at the output layer
-                for nodeIndex in 0..<self.layers[layerIndex].count {
-                    let collector = self.layers[layerIndex][nodeIndex].collector
-                    let error = collector - expected[nodeIndex]
-                    layerErrors.append(error)
-                }
-            } // else
-            // Update the delta
-            for nodeIndex in 0..<self.layers[layerIndex].count {
-                let delta = layerErrors[nodeIndex] * transferDerivative(self.layers[layerIndex][nodeIndex].collector)
-                self.layers[layerIndex][nodeIndex].updateDelta(newDelta: delta)
-            }
-        }
-    }
-    
-    private func adjustWeights(learningRate: Double) {
-        // General formula: weight = weight - learningRate * delta * collectorFromPreviousLayer
-        for layerIndex in 1..<self.layers.count {
-            let inputCollectors: [Double] = self.getLayerCollectors(index: layerIndex - 1)
-            for currentLayerNodeIndex in 0..<self.layers[layerIndex].count {
-                for prevLayerNodeIndex in 0..<self.layers[layerIndex - 1].count {
-                    let weight = self.layers[layerIndex - 1][prevLayerNodeIndex].weights[currentLayerNodeIndex]
-                    let delta = self.layers[layerIndex][currentLayerNodeIndex].delta
-                    let collector = inputCollectors[prevLayerNodeIndex]
-                    let newWeight = weight - learningRate * delta * collector
-                    self.layers[layerIndex - 1][prevLayerNodeIndex].updateWeights(index: currentLayerNodeIndex, newWeight: newWeight)
-                }
-            }
-        }
-    }
-    
-    private func createLayer(size: Int) -> [Neuron] {
-        var column: [Neuron] = []
-        for _ in 0..<size {
-            let neuron = Neuron(collector: 0.0)
-            if self.layers.count > 0 {
-                for j in 0..<layers[layers.count - 1].count {
-                    self.layers[self.layers.count - 1][j].addConnection(neuron: neuron)
-                }
-            }
-            column.append(neuron)
-        }
-        return column
-    }
-    
-    private func setInputLayer(row: inout [Double]) {
-        if row.count < layers[0].count {
-            print("Warning: the number of inputs provided does not match the number of input layer neurons. Zero rows have been added")
-        }
-        for i in 0..<layers[0].count {
-            if i >= row.count {
-                layers[0][i].updateCollector(newCollector: 0.0)
-                continue
-            }
-            layers[0][i].updateCollector(newCollector: row[i])
-        }
-    }
-    
-    private func transferActivation(_ x: Double) -> Double { // Sigmoidal transfer function
-        return 1.0 / (1.0 + exp(-x))
-    }
-    
-    private func transferDerivative(_ x: Double) -> Double {
-        return x * (1.0 - x)
-    }
-    
-}
+/// A feed-forward artificial neural network using sigmoid activations and backpropagation.
+///
+/// `NeuralNetwork` is a pure value type (`struct` all the way down): copying a network
+/// produces an independent copy, and running ``predict(_:)`` does not mutate the network.
+public struct NeuralNetwork: Codable, Equatable, Sendable {
+    /// Number of neurons in each layer, from input layer to output layer.
+    public let layerStructure: [Int]
 
-// MARK: - Public methods
-extension NeuralNetwork {
-    mutating public func train(trainingInputs: [[Double]], expectedOutputs: [[Double]], learningRate: Double, targetError: Double, epochs: Int) {
-        var trainingInputsCpy = trainingInputs
-        var expectedOutputsCpy = expectedOutputs
+    /// Weight layers connecting consecutive neuron layers.
+    public private(set) var layers: [Layer]
+
+    /// Number of expected input features.
+    public var inputCount: Int { layerStructure[0] }
+
+    /// Number of output values produced by the network.
+    public var outputCount: Int { layerStructure[layerStructure.count - 1] }
+
+    /// Creates a network with randomly initialized weights using the system random number generator.
+    public init(layerStructure: [Int]) throws {
+        var generator = SystemRandomNumberGenerator()
+        try self.init(layerStructure: layerStructure, using: &generator)
+    }
+
+    /// Creates a network with randomly initialized weights using the provided random number generator.
+    public init<G: RandomNumberGenerator>(
+        layerStructure: [Int],
+        using generator: inout G
+    ) throws {
+        try Self.validateLayerStructure(layerStructure)
+        self.layerStructure = layerStructure
+        self.layers = try (0..<(layerStructure.count - 1)).map { index in
+            try Layer(
+                inputCount: layerStructure[index],
+                outputCount: layerStructure[index + 1],
+                using: &generator
+            )
+        }
+    }
+
+    /// Creates a network with explicit layers matching `layerStructure`.
+    public init(layerStructure: [Int], layers: [Layer]) throws {
+        try Self.validateLayerStructure(layerStructure)
+        let expectedLayerCount = layerStructure.count - 1
+        guard layers.count == expectedLayerCount else {
+            throw NeuralNetworkError.invalidLayerStructure(
+                reason: "Expected \(expectedLayerCount) weight layers for structure \(layerStructure), got \(layers.count)."
+            )
+        }
+        for (index, layer) in layers.enumerated() {
+            let expectedIn = layerStructure[index]
+            let expectedOut = layerStructure[index + 1]
+            guard layer.inputCount == expectedIn && layer.outputCount == expectedOut else {
+                throw NeuralNetworkError.layerDimensionMismatch(
+                    layerIndex: index,
+                    expectedInputs: expectedIn,
+                    expectedOutputs: expectedOut,
+                    actualInputs: layer.inputCount,
+                    actualOutputs: layer.outputCount
+                )
+            }
+        }
+        self.layerStructure = layerStructure
+        self.layers = layers
+    }
+
+    /// Runs a forward pass on `inputs` without mutating the network.
+    public func predict(_ inputs: [Double]) throws -> [Double] {
+        guard inputs.count == inputCount else {
+            throw NeuralNetworkError.inputDimensionMismatch(expected: inputCount, actual: inputs.count)
+        }
+
+        var current = inputs
+        for layer in layers {
+            var next = Array(repeating: 0.0, count: layer.outputCount)
+            Self.forwardLayer(layer, inputs: current, outputs: &next)
+            current = next
+        }
+        return current
+    }
+
+    /// Trains the network in-place using stochastic gradient descent with backpropagation.
+    @discardableResult
+    public mutating func train(
+        trainingInputs: [[Double]],
+        expectedOutputs: [[Double]],
+        learningRate: Double,
+        targetError: Double,
+        epochs: Int,
+        onEpoch: ((EpochMetrics) -> Void)? = nil
+    ) throws -> TrainingResult {
+        guard trainingInputs.count == expectedOutputs.count else {
+            throw NeuralNetworkError.datasetSizeMismatch(
+                inputs: trainingInputs.count,
+                expectedOutputs: expectedOutputs.count
+            )
+        }
+        guard learningRate > 0 && learningRate.isFinite else {
+            throw NeuralNetworkError.invalidHyperparameter(
+                name: "learningRate",
+                reason: "Must be a finite value greater than 0."
+            )
+        }
+        guard targetError >= 0 && targetError.isFinite else {
+            throw NeuralNetworkError.invalidHyperparameter(
+                name: "targetError",
+                reason: "Must be a finite value greater than or equal to 0."
+            )
+        }
+        guard epochs >= 0 else {
+            throw NeuralNetworkError.invalidHyperparameter(
+                name: "epochs",
+                reason: "Must be greater than or equal to 0."
+            )
+        }
+
+        for row in trainingInputs {
+            guard row.count == inputCount else {
+                throw NeuralNetworkError.inputDimensionMismatch(expected: inputCount, actual: row.count)
+            }
+        }
+        for expected in expectedOutputs {
+            guard expected.count == outputCount else {
+                throw NeuralNetworkError.outputDimensionMismatch(expected: outputCount, actual: expected.count)
+            }
+        }
+
+        var workspace = TrainingWorkspace(layerStructure: layerStructure)
+        var lastError = 0.0
+        var epochsRun = 0
+
         for epoch in 0..<epochs {
             var sumError = 0.0
-            for i in 0..<trainingInputsCpy.count {
-                setInputLayer(row: &trainingInputsCpy[i])
-                propagateForward()
-                let outputs = self.layers[self.layers.count - 1].map { $0.collector }
-                for j in 0..<outputs.count {
-                    let error = expectedOutputs[i][j] - outputs[j]
-                    sumError += pow(error, 2)
+            for sampleIndex in 0..<trainingInputs.count {
+                propagateForward(input: trainingInputs[sampleIndex], workspace: &workspace)
+
+                let outputs = workspace.activations[layers.count]
+                let expected = expectedOutputs[sampleIndex]
+                for outputIndex in 0..<outputCount {
+                    let error = expected[outputIndex] - outputs[outputIndex]
+                    sumError += error * error
                 }
-                self.propagateBackward(expected: &expectedOutputsCpy[i]) // TODO: Fix this
-                self.adjustWeights(learningRate: learningRate)
+
+                propagateBackward(expected: expected, workspace: &workspace)
+                adjustWeights(learningRate: learningRate, workspace: workspace)
             }
+
+            epochsRun = epoch + 1
+            lastError = sumError
+            onEpoch?(EpochMetrics(epoch: epoch, error: sumError))
+
             if sumError <= targetError {
-                print("Target error reached!")
-                print("> epoch: \(epoch), learning rate: \(learningRate), error: \(sumError)")
-                return
+                return TrainingResult(
+                    epochsRun: epochsRun,
+                    finalError: lastError,
+                    reachedTargetError: true
+                )
             }
-            print("> epoch: \(epoch), learning rate: \(learningRate), error: \(sumError)")
+        }
+
+        return TrainingResult(
+            epochsRun: epochsRun,
+            finalError: lastError,
+            reachedTargetError: epochsRun > 0 && lastError <= targetError
+        )
+    }
+}
+
+// MARK: - Private Implementation
+private extension NeuralNetwork {
+    static func validateLayerStructure(_ layerStructure: [Int]) throws {
+        guard layerStructure.count >= 2 else {
+            throw NeuralNetworkError.invalidLayerStructure(
+                reason: "Network must have at least 2 layers (got \(layerStructure.count))."
+            )
+        }
+        for (index, count) in layerStructure.enumerated() where count < 1 {
+            throw NeuralNetworkError.invalidLayerStructure(
+                reason: "Layer \(index) must have at least 1 neuron (got \(count))."
+            )
         }
     }
-    
-    public func testLayerSummation(inputs: [Double]) {
-        let layerSum: (_ index: Int) -> Double = { index in
-            var sum = 0.0
-            for i in 0..<layers[index].count {
-                sum += layers[index][i].collector
+
+    static func sigmoid(_ x: Double) -> Double {
+        1.0 / (1.0 + exp(-x))
+    }
+
+    static func sigmoidDerivative(fromOutput y: Double) -> Double {
+        y * (1.0 - y)
+    }
+
+    static func forwardLayer(_ layer: Layer, inputs: [Double], outputs: inout [Double]) {
+        let inputCount = layer.inputCount
+        let outputCount = layer.outputCount
+        for outputIndex in 0..<outputCount {
+            let rowOffset = outputIndex * inputCount
+            var weightedSum = 0.0
+            for inputIndex in 0..<inputCount {
+                weightedSum += layer.weights[rowOffset + inputIndex] * inputs[inputIndex]
             }
-            return sum
-        }
-        var inputsCpy = inputs
-        self.setInputLayer(row: &inputsCpy)
-        var total = layerSum(0)
-        // Feed forward with the inputs
-        for i in 1..<layers.count {
-            for j in 0..<layers[i].count {
-                layers[i][j].updateCollector(newCollector: total)
-            }
-            total = layerSum(i)
+            outputs[outputIndex] = sigmoid(weightedSum)
         }
     }
-    
-    public func getLayerCollectors(index: Int) -> [Double] {
-        if index >= layers.count {
-            print("Error: Invalid Index")
-            return []
+
+    func propagateForward(input: [Double], workspace: inout TrainingWorkspace) {
+        workspace.activations[0] = input
+        for layerIndex in 0..<layers.count {
+            let layer = layers[layerIndex]
+            let inputCount = layer.inputCount
+            let outputCount = layer.outputCount
+            for outputIndex in 0..<outputCount {
+                let rowOffset = outputIndex * inputCount
+                var weightedSum = 0.0
+                for inputIndex in 0..<inputCount {
+                    weightedSum += layer.weights[rowOffset + inputIndex] * workspace.activations[layerIndex][inputIndex]
+                }
+                workspace.activations[layerIndex + 1][outputIndex] = Self.sigmoid(weightedSum)
+            }
         }
-        return layers[index].map { $0.collector }
     }
-    
-    public func serialized() -> String? {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .prettyPrinted
-        guard let data = try? encoder.encode(self) else {
-            print("An error occured serializing")
-            return nil
+
+    func propagateBackward(expected: [Double], workspace: inout TrainingWorkspace) {
+        let lastLayerIndex = layers.count - 1
+
+        // Output layer deltas
+        let lastLayer = layers[lastLayerIndex]
+        for outputIndex in 0..<lastLayer.outputCount {
+            let activation = workspace.activations[lastLayerIndex + 1][outputIndex]
+            let error = activation - expected[outputIndex]
+            workspace.deltas[lastLayerIndex][outputIndex] = error * Self.sigmoidDerivative(fromOutput: activation)
         }
-        let string = String(data: data, encoding: .utf8)
-        return string
+
+        // Hidden layer deltas (skipping the input layer since it has no incoming weights)
+        if lastLayerIndex > 0 {
+            for layerIndex in stride(from: lastLayerIndex - 1, through: 0, by: -1) {
+                let nextLayer = layers[layerIndex + 1]
+                let hiddenCount = nextLayer.inputCount
+                let nextOutputCount = nextLayer.outputCount
+
+                for hiddenIndex in 0..<hiddenCount {
+                    workspace.errors[layerIndex][hiddenIndex] = 0.0
+                }
+
+                for nextOutputIndex in 0..<nextOutputCount {
+                    let rowOffset = nextOutputIndex * hiddenCount
+                    let nextDelta = workspace.deltas[layerIndex + 1][nextOutputIndex]
+                    for hiddenIndex in 0..<hiddenCount {
+                        workspace.errors[layerIndex][hiddenIndex] += nextLayer.weights[rowOffset + hiddenIndex] * nextDelta
+                    }
+                }
+
+                for hiddenIndex in 0..<hiddenCount {
+                    let activation = workspace.activations[layerIndex + 1][hiddenIndex]
+                    workspace.deltas[layerIndex][hiddenIndex] =
+                        workspace.errors[layerIndex][hiddenIndex] * Self.sigmoidDerivative(fromOutput: activation)
+                }
+            }
+        }
+    }
+
+    mutating func adjustWeights(learningRate: Double, workspace: TrainingWorkspace) {
+        for layerIndex in 0..<layers.count {
+            let inputCount = layers[layerIndex].inputCount
+            let outputCount = layers[layerIndex].outputCount
+            for outputIndex in 0..<outputCount {
+                let rowOffset = outputIndex * inputCount
+                let scaledDelta = learningRate * workspace.deltas[layerIndex][outputIndex]
+                for inputIndex in 0..<inputCount {
+                    layers[layerIndex].weights[rowOffset + inputIndex] -=
+                        scaledDelta * workspace.activations[layerIndex][inputIndex]
+                }
+            }
+        }
     }
 }
